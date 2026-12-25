@@ -286,6 +286,18 @@ h1, p { margin: 0; }
 .payoff span { display: inline-block; }
 .source { font-size: 15px; color: #ccc; }
 
+/* プレイ記録 */
+.stats {
+  width: min(300px, calc(100% - 32px));
+  padding: 24px;
+  border: 2px solid #fff;
+  background: #000;
+  color: #fff;
+  text-align: center;
+}
+.stats::backdrop { background: rgba(0, 0, 0, .7); }
+.stats p { margin-bottom: 20px; white-space: pre-line; }
+
 @media (max-width: 287px) {
   :root { --d: 16px; }
 }
@@ -383,6 +395,11 @@ h1, p { margin: 0; }
 </div>
 
 <div class="fly-layer" id="flyLayer" aria-hidden="true"></div>
+
+<dialog class="stats" id="statsDialog" aria-label="プレイ記録">
+  <p id="statsText"></p>
+  <form method="dialog"><button class="btn">閉じる</button></form>
+</dialog>
 
 <script>
 (() => {
@@ -706,6 +723,7 @@ h1, p { margin: 0; }
     // 32人目まで全員着地したら、最後の問いへ
     if (phase === "play" && count === SEQUENCE.length && flights.size === 0) {
       setPhase("final");
+      recordOnce("final");
     }
   }
 
@@ -752,6 +770,8 @@ h1, p { margin: 0; }
     if (count === SEQUENCE.length) return;  // 32人目が飛んでいる間は受け付けない
     // ［はじめる］［はじめから］の二度押しが、数字の入力になるのを防ぐ
     if (performance.now() < switchedAt + START_GUARD_MS) return;
+
+    if (count === 0) recordOnce("player");
 
     if (SEQUENCE[count] !== digit) {
       landAll();
@@ -800,6 +820,7 @@ h1, p { margin: 0; }
     input.blur();
     drawHandwriting();
     setPhase("clear");
+    recordOnce("clear");
     window.scrollTo(0, 0);
   }
 
@@ -810,7 +831,7 @@ h1, p { margin: 0; }
     else if (count === 0) result = "1人も並べられなかった";
 
     return [
-           `Web謎「Make10」で${result}\n`,
+      `Web謎「Make10」で${result}\n`,
       ...HASHTAGS,
       ANNOUNCE_URL
     ].filter(Boolean).join("\n");
@@ -892,6 +913,68 @@ h1, p { margin: 0; }
       delay += 0.05;
     });
   }
+
+  /* ---------- 統計 ---------- */
+  const STATS_URL = "https://pxliunzyzeoozwlwjsxp.supabase.co/rest/v1/rpc/";
+  const STATS_KEY = "sb_publishable_SaPVGogcN8YDfXn8qj1fuQ_5svwlNiq";
+  const recorded = new Set();
+
+  async function callStats(name, params) {
+    const response = await fetch(STATS_URL + name, {
+      method: "POST",
+      headers: { apikey: STATS_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify(params),
+      keepalive: true
+    });
+    if (!response.ok) throw new Error("統計エラー " + response.status);
+    const text = await response.text();
+    return text ? JSON.parse(text) : null;
+  }
+
+  // 公開版だけ、同じブラウザーからは1回だけ数える
+  async function recordOnce(name) {
+    if (location.hostname !== "boku0210.github.io" || recorded.has(name)) return;
+    recorded.add(name);
+    const key = "make10_" + name;
+    try {
+      if (localStorage.getItem(key)) return;
+      await callStats("make10_record_event", { p_event: name });
+      localStorage.setItem(key, "1");
+    } catch (error) {
+      console.warn(error);  // 失敗してもゲームは止めない
+    }
+  }
+
+  async function showStats() {
+    const text = $("statsText");
+    text.textContent = "読み込み中…";
+    $("statsDialog").showModal();
+    try {
+      const s = await callStats("make10_get_stats", {});
+      const rate = s.players ? (s.clears / s.players * 100).toFixed(1) : "0";
+      text.textContent =
+        `プレイ人数：${s.players}人\n` +
+        `32人並べた人数：${s.finals}人\n` +
+        `クリア人数：${s.clears}人\n` +
+        `クリア率：${rate}%`;
+    } catch (error) {
+      console.warn(error);
+      text.textContent = "読み込めませんでした";
+    }
+  }
+
+  // 音ボタンを5回連続でタップすると記録を開く（間隔が1秒以上空いたら数え直し）
+  let soundTaps = 0;
+  let lastSoundTap = 0;
+  $("soundButton").addEventListener("click", () => {
+    const now = performance.now();
+    soundTaps = now - lastSoundTap < 1000 ? soundTaps + 1 : 1;
+    lastSoundTap = now;
+    if (soundTaps < 5) return;
+    soundTaps = -1;
+    $("soundButton").click();  // 5回で逆になった音の設定を元に戻す
+    showStats();
+  });
 
   /* ---------- 初期化 ---------- */
   $("titleLogo").appendChild(logoSvg());
