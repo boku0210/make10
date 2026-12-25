@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="1と0を並べてください">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
+<title>Make10</title>
+<meta property="og:type" content="website">
+<meta property="og:title" content="Make10">
+<meta property="og:description" content="団体行動が乱れないように1と0を並べてください">
+<meta property="og:url" content="https://boku0210.github.io/make10/">
+<meta property="og:image" content="https://boku0210.github.io/make10/ogp.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --d: 24px;      /* 履歴の数字の幅（字形は横8ドットなので8の倍数） */
+  --pitch: 32px;  /* 履歴の桁の間隔。狭い画面では自動で詰まる */
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+html {
+  background: #000;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: #000;
+  color: #fff;
+  font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI",
+    "Yu Gothic", "Noto Sans JP", Meiryo, system-ui, sans-serif;
+  line-height: 1.7;
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button, input { font: inherit; }
+h1, p { margin: 0; }
+
+.app {
+  width: 100%;
+  max-width: 480px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding:
+    max(12px, env(safe-area-inset-top))
+    max(16px, env(safe-area-inset-right))
+    max(20px, env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+}
+
+.pixel {
+  display: block;
+  fill: #fff;
+  shape-rendering: crispEdges;
+}
+
+/* ヘッダー */
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 44px;
+  flex: none;
+}
+.header-logo .pixel { width: 104px; height: 20px; }
+
+.sound {
+  margin-left: auto;
+  min-width: 88px;
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid #777;
+  border-radius: 0;
+  background: #000;
+  color: #fff;
+  font-size: 13px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.sound[aria-pressed="false"] { color: #aaa; border-color: #444; }
+
+/* 通常のボタン */
+.btn {
+  display: block;
+  width: 100%;
+  max-width: 320px;
+  min-height: 52px;
+  margin: 0 auto;
+  padding: 10px 20px;
+  border: 2px solid #fff;
+  border-radius: 0;
+  background: #000;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.btn.primary { background: #fff; color: #000; }
+.btn:active { opacity: .7; }
+.btn:focus-visible, .sound:focus-visible, input:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+
+/* タイトル */
+.title {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 36px;
+  padding-bottom: 44px;
+  text-align: center;
+}
+.title-logo .pixel { width: 260px; height: 50px; }
+.title .btn { width: 220px; }
+
+/* 履歴：4行分の高さを先に確保し、ボタンの位置を固定する */
+.game { padding-top: 16px; }
+.history {
+  width: min(100%, calc(var(--pitch) * 10));
+  margin: 0 auto;
+  display: grid;
+  gap: 10px;
+}
+.row {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  height: calc(var(--d) * 1.25);
+}
+.row .pixel {
+  width: var(--d);
+  height: calc(var(--d) * 1.25);
+}
+.row .pixel.waiting { visibility: hidden; }
+
+.panels { padding-top: 26px; text-align: center; }
+.prompt {
+  height: 40px;
+  margin-bottom: 14px;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 40px;
+}
+
+/* 数字ボタン */
+.pads {
+  display: flex;
+  justify-content: center;
+  gap: 24px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.pad {
+  --s: 6px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 168px;
+  height: 152px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: #fff;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.pad, .pad::before {
+  clip-path: polygon(
+    0 var(--s), var(--s) var(--s), var(--s) 0,
+    calc(100% - var(--s)) 0, calc(100% - var(--s)) var(--s), 100% var(--s),
+    100% calc(100% - var(--s)), calc(100% - var(--s)) calc(100% - var(--s)),
+    calc(100% - var(--s)) 100%,
+    var(--s) 100%, var(--s) calc(100% - var(--s)), 0 calc(100% - var(--s))
+  );
+}
+.pad::before {
+  content: "";
+  position: absolute;
+  inset: var(--s);
+  background: #000;
+}
+.pad:focus-visible { outline: none; }
+.pad:focus-visible::before { background: #2b2b2b; }
+.pad:active::before { background: #444; }
+.pad .pixel {
+  position: relative;
+  width: 64px;
+  height: 80px;
+  pointer-events: none;
+}
+
+/* 飛んでいる数字 */
+.fly-layer {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 10;
+}
+.fly-layer .pixel {
+  position: absolute;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+/* 結果・最後の問い */
+.message {
+  margin-bottom: 26px;
+  font-size: 20px;
+  font-weight: 700;
+}
+.actions { display: grid; gap: 14px; }
+.answer {
+  display: flex;
+  gap: 10px;
+  max-width: 320px;
+  margin: 0 auto;
+}
+.answer input {
+  flex: 1;
+  min-width: 0;
+  height: 52px;
+  padding: 0 12px;
+  border: 2px solid #fff;
+  border-radius: 0;
+  background: #000;
+  color: #fff;
+  font-size: 18px;
+  text-align: center;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.answer .btn { width: auto; flex: none; margin: 0; }
+.final .message { margin-bottom: 14px; font-size: 18px; }
+.feedback {
+  height: 40px;
+  font-size: 14px;
+  line-height: 40px;
+}
+
+/* クリア */
+.clear {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  padding: 12px 0 36px;
+  text-align: center;
+}
+.clear .actions { width: 100%; }
+.handwriting {
+  display: block;
+  width: 100%;
+  max-width: 440px;
+  height: auto;
+  transform: rotate(-3deg);
+}
+.handwriting line {
+  stroke: #fff;
+  stroke-linecap: round;
+  opacity: 0;
+  animation: ink .04s linear forwards;
+}
+@keyframes ink { to { opacity: 1; } }
+.payoff { font-size: 18px; font-weight: 700; }
+.payoff span { display: inline-block; }
+.source { font-size: 15px; color: #ccc; }
+
+@media (max-width: 287px) {
+  :root { --d: 16px; }
+}
+@media (max-width: 359px) {
+  .pads { gap: 16px; }
+}
+@media (min-width: 400px) {
+  .title-logo .pixel { width: 312px; height: 60px; }
+}
+@media (min-width: 480px) and (min-height: 600px) {
+  :root { --d: 32px; --pitch: 40px; }
+  .title-logo .pixel { width: 416px; height: 80px; }
+}
+
+/* 横向きのスマホ：左に履歴、右に操作 */
+@media (orientation: landscape) and (max-height: 480px) {
+  .app { max-width: 860px; }
+  .game {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 24px;
+    align-items: start;
+  }
+  .panels { padding-top: 0; }
+  .prompt { margin-bottom: 8px; }
+  .title { gap: 20px; padding-bottom: 12px; }
+  .pads { gap: 16px; }
+  .handwriting { max-width: 300px; }
+  .clear { gap: 14px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .handwriting line { animation: none; opacity: 1; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="header">
+    <div class="header-logo" id="headerLogo" aria-hidden="true" hidden></div>
+    <button class="sound" id="soundButton" type="button" aria-pressed="true">音：オン</button>
+  </header>
+
+  <main class="title" id="titleView">
+    <h1 class="title-logo" id="titleLogo" aria-label="Make10"></h1>
+    <p>団体行動が乱れないように<br>1と0を並べてください</p>
+    <button class="btn primary" id="startButton" type="button">はじめる</button>
+  </main>
+
+  <main class="game" id="gameView" hidden>
+    <div class="history" id="history" role="img" aria-label="履歴"></div>
+
+    <div class="panels">
+      <section id="playPanel">
+        <p class="prompt" id="prompt">まずは？</p>
+        <div class="pads" id="pads">
+          <button class="pad" type="button" data-digit="1" aria-label="1"></button>
+          <button class="pad" type="button" data-digit="0" aria-label="0"></button>
+        </div>
+      </section>
+
+      <section id="missPanel" data-guard hidden>
+        <p class="message" id="missMessage" role="status"></p>
+        <div class="actions">
+          <button class="btn primary" type="button" data-action="share">結果をシェアする</button>
+          <button class="btn" type="button" data-action="restart">はじめから</button>
+        </div>
+      </section>
+
+      <section class="final" id="finalPanel" data-guard hidden>
+        <p class="message" id="question">10を漢字2文字で答えてください</p>
+        <form class="answer" id="answerForm" autocomplete="off" novalidate>
+          <input id="answerInput" type="text" aria-labelledby="question"
+            autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send">
+          <button class="btn primary" type="submit">答える</button>
+        </form>
+        <p class="feedback" id="feedback" role="status"></p>
+        <div class="actions">
+          <button class="btn" type="button" data-action="share">結果をシェアする</button>
+          <button class="btn" type="button" data-action="restart">はじめから</button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <main class="clear" id="clearView" data-guard hidden>
+    <svg class="handwriting" id="handwriting" viewBox="0 0 410 225" role="img" aria-label="男女"></svg>
+    <p class="payoff"><span>団体行動が乱れないよう、</span><span>『男女』を並べることができた！</span></p>
+    <p class="source">太郎の曲『男女』。<br>1が男で0が女でした。</p>
+    <div class="actions">
+      <button class="btn primary" type="button" data-action="share">結果をシェアする</button>
+      <button class="btn" type="button" data-action="restart">はじめから</button>
+    </div>
+  </main>
+</div>
+
+<div class="fly-layer" id="flyLayer" aria-hidden="true"></div>
+
+<script>
+(() => {
+  "use strict";
+
+  /* =====================================================
+     効果音の設定（調整はここだけ）
+     pitch：高さHz / length：長さms / volume：音量0〜1
+     ===================================================== */
+  const SOUND = {
+    one:  { pitch: 88, length: 140, volume: 0.9 },  // 1「ダン」
+    zero: { pitch: 88, length: 55,  volume: 0.9 },  // 0「ダ」
+    siren: {
+      from: 420,         // 鳴り始めの高さHz
+      to: 900,           // 鳴り終わりの高さHz
+      length: 170,       // 1発の長さms
+      volume: 0.4,
+      times: [450, 850]  // 7・14人目の入力から鳴らすまでのms
+    }
+  };
+
+  const FLY_MS = 140;          // 数字が飛ぶ時間
+  const GUARD_MS = 400;        // 画面切り替え直後の、連打による誤タップ防止
+  const START_GUARD_MS = 250;  // 開始直後の、二度押しによる誤入力防止
+
+  const ROWS = ["1011010", "1011010", "1011001010", "01010110"];
+  const SEQUENCE = ROWS.join("");
+  const ANSWER = "男女";
+
+  // シェア文の設定
+  const HASHTAGS = ["#僕謎", "#Make10_謎", "#FSCの謎解き部"];
+  const ANNOUNCE_URL = "";  // 公開ツイートのリンクを "" の間に貼る
+
+  const $ = (id) => document.getElementById(id);
+  const SVG_NS = "http://www.w3.org/2000/svg";
+
+  /* ---------- ドット字形（ボタン・飛ぶ数字・履歴・ロゴで共通） ---------- */
+  const GLYPHS = {
+    "1": [
+      "...##...",
+      "..###...",
+      ".####...",
+      "...##...",
+      "...##...",
+      "...##...",
+      "...##...",
+      "...##...",
+      ".######.",
+      ".######."
+    ],
+    "0": [
+      ".######.",
+      "########",
+      "##....##",
+      "##....##",
+      "##....##",
+      "##....##",
+      "##....##",
+      "##....##",
+      "########",
+      ".######."
+    ],
+    M: [
+      "##.....##",
+      "###...###",
+      "####.####",
+      "#########",
+      "##.###.##",
+      "##..#..##",
+      "##.....##",
+      "##.....##",
+      "##.....##",
+      "##.....##"
+    ],
+    a: [
+      ".......",
+      ".......",
+      ".......",
+      ".#####.",
+      ".....##",
+      ".######",
+      "##...##",
+      "##...##",
+      "##...##",
+      ".######"
+    ],
+    k: [
+      "##.....",
+      "##.....",
+      "##.....",
+      "##..##.",
+      "##.##..",
+      "####...",
+      "####...",
+      "##.##..",
+      "##..##.",
+      "##...##"
+    ],
+    e: [
+      ".......",
+      ".......",
+      ".......",
+      ".#####.",
+      "##...##",
+      "##...##",
+      "#######",
+      "##.....",
+      "##...##",
+      ".#####."
+    ]
+  };
+
+  function pixelSvg(rows) {
+    let d = "";
+    rows.forEach((row, y) => {
+      for (const run of row.matchAll(/#+/g)) {
+        const w = run[0].length;
+        d += `M${run.index} ${y}h${w}v1h-${w}z`;
+      }
+    });
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", `0 0 ${rows[0].length} ${rows.length}`);
+    svg.setAttribute("class", "pixel");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", d);
+    svg.appendChild(path);
+    return svg;
+  }
+
+  function logoSvg() {
+    const rows = GLYPHS.M.map((_, y) =>
+      ["M", "a", "k", "e"].map((c) => GLYPHS[c][y]).join(".") +
+      ".." + GLYPHS["1"][y] + "." + GLYPHS["0"][y]
+    );
+    return pixelSvg(rows);
+  }
+
+  /* ---------- 効果音 ---------- */
+  const audio = {
+    ctx: null,
+    output: null,
+    noise: null,
+    enabled: true,
+    voices: new Set(),
+
+    unlock() {
+      if (!this.enabled) return;
+      try {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          const ctx = new AudioCtx({ latencyHint: "interactive" });
+          const limiter = ctx.createDynamicsCompressor();
+          limiter.threshold.value = -6;
+          limiter.ratio.value = 8;
+          limiter.attack.value = 0.002;
+          limiter.release.value = 0.08;
+          limiter.connect(ctx.destination);
+
+          const noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+          const data = noise.getChannelData(0);
+          for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+
+          this.ctx = ctx;
+          this.output = limiter;
+          this.noise = noise;
+        }
+        if (this.ctx.state !== "running") {
+          const resumed = this.ctx.resume();
+          if (resumed) resumed.catch(() => {});
+        }
+      } catch (_) { /* 音が使えない環境でも遊べるようにする */ }
+    },
+
+    ready() {
+      if (!this.enabled) return false;
+      if (!this.ctx || this.ctx.state !== "running") {
+        this.unlock();
+        return false;
+      }
+      return true;
+    },
+
+    play(source, start, end) {
+      this.voices.add(source);
+      source.onended = () => {
+        this.voices.delete(source);
+        source.disconnect();
+      };
+      source.start(start);
+      source.stop(end);
+    },
+
+    stopAll() {
+      for (const source of this.voices) {
+        try { source.stop(); } catch (_) {}
+      }
+      this.voices.clear();
+    },
+
+    drum(cfg) {
+      if (!this.ready()) return;
+      const ctx = this.ctx;
+      const t = ctx.currentTime;
+      const length = Math.max(20, cfg.length) / 1000;
+      const end = t + length;
+      const hold = t + Math.min(0.022, length * 0.4);
+
+      // 胴鳴り：打ち始めは共通で、余韻の長さだけが変わる
+      const body = ctx.createGain();
+      body.gain.setValueAtTime(0, t);
+      body.gain.linearRampToValueAtTime(cfg.volume, t + 0.002);
+      body.gain.setValueAtTime(cfg.volume, hold);
+      body.gain.exponentialRampToValueAtTime(
+        Math.max(0.0001, cfg.volume * 0.05), t + length * 0.85);
+      body.gain.linearRampToValueAtTime(0, end);
+      body.connect(this.output);
+
+      [[1, 0.8, "sine"], [1.59, 0.28, "sine"], [2.3, 0.14, "triangle"]]
+        .forEach(([ratio, level, type]) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(cfg.pitch * ratio * 1.9, t);
+          osc.frequency.exponentialRampToValueAtTime(cfg.pitch * ratio, t + 0.022);
+          gain.gain.value = level;
+          osc.connect(gain).connect(body);
+          this.play(osc, t, end + 0.005);
+        });
+
+      // フェルトのマレットが当たる音
+      const hit = ctx.createBufferSource();
+      const filter = ctx.createBiquadFilter();
+      const hitGain = ctx.createGain();
+      hit.buffer = this.noise;
+      filter.type = "lowpass";
+      filter.frequency.value = 1300;
+      hitGain.gain.setValueAtTime(cfg.volume * 0.6, t);
+      hitGain.gain.exponentialRampToValueAtTime(0.001, t + 0.018);
+      hit.connect(filter).connect(hitGain).connect(this.output);
+      this.play(hit, t, t + 0.02);
+    },
+
+    siren() {
+      if (!this.ready()) return;
+      const ctx = this.ctx;
+      const cfg = SOUND.siren;
+      const now = ctx.currentTime;
+      const length = Math.max(60, cfg.length) / 1000;
+
+      cfg.times.forEach((ms) => {
+        const t = now + ms / 1000;
+        const end = t + length;
+
+        const envelope = ctx.createGain();
+        envelope.gain.setValueAtTime(0, t);
+        envelope.gain.linearRampToValueAtTime(cfg.volume, t + 0.02);
+        envelope.gain.setValueAtTime(cfg.volume, end - 0.02);
+        envelope.gain.linearRampToValueAtTime(0, end);
+
+        // こもった「ウ」から、開いた「ィ」へ
+        const filter = ctx.createBiquadFilter();
+        filter.type = "lowpass";
+        filter.Q.value = 5;
+        filter.frequency.setValueAtTime(600, t);
+        filter.frequency.exponentialRampToValueAtTime(2600, t + length * 0.8);
+
+        const osc = ctx.createOscillator();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(cfg.from, t);
+        osc.frequency.exponentialRampToValueAtTime(cfg.to, t + length * 0.8);
+
+        osc.connect(filter).connect(envelope).connect(this.output);
+        this.play(osc, t, end + 0.005);
+      });
+    }
+  };
+
+  /* ---------- 状態 ---------- */
+  let phase = "title";  // title / play / miss / final / clear
+  let count = 0;
+  let switchedAt = -Infinity;
+  let lastPointerDown = -Infinity;
+
+  const rowElements = [];
+  const padGlyphs = {};
+  const flights = new Set();
+
+  function setPhase(next) {
+    phase = next;
+    switchedAt = performance.now();
+    $("titleView").hidden = next !== "title";
+    $("headerLogo").hidden = next === "title";
+    $("gameView").hidden = !["play", "miss", "final"].includes(next);
+    $("playPanel").hidden = next !== "play";
+    $("missPanel").hidden = next !== "miss";
+    $("finalPanel").hidden = next !== "final";
+    $("clearView").hidden = next !== "clear";
+  }
+
+  /* ---------- 履歴と飛ぶ数字 ---------- */
+  function addToHistory(index, digit) {
+    let row = 0;
+    let offset = index;
+    while (offset >= ROWS[row].length) {
+      offset -= ROWS[row].length;
+      row++;
+    }
+    const cell = pixelSvg(GLYPHS[digit]);
+    cell.classList.add("waiting");
+    rowElements[row].appendChild(cell);
+    $("history").setAttribute("aria-label", "履歴 " + SEQUENCE.slice(0, count));
+    return cell;
+  }
+
+  function land(flight) {
+    if (!flights.delete(flight)) return;
+    flight.cell.classList.remove("waiting");
+    flight.copy.remove();
+    // 32人目まで全員着地したら、最後の問いへ
+    if (phase === "play" && count === SEQUENCE.length && flights.size === 0) {
+      setPhase("final");
+    }
+  }
+
+  function landAll() {
+    for (const flight of [...flights]) {
+      if (flight.animation) flight.animation.onfinish = null;
+      land(flight);
+    }
+  }
+
+  function fly(digit, cell) {
+    const copy = pixelSvg(GLYPHS[digit]);
+    const flight = { copy, cell, animation: null };
+    flights.add(flight);
+
+    if (!copy.animate) {
+      land(flight);
+      return;
+    }
+
+    const from = padGlyphs[digit].getBoundingClientRect();
+    const to = cell.getBoundingClientRect();
+    copy.style.left = from.left + "px";
+    copy.style.top = from.top + "px";
+    copy.style.width = from.width + "px";
+    copy.style.height = from.height + "px";
+    $("flyLayer").appendChild(copy);
+
+    const x = to.left - from.left;
+    const y = to.top - from.top;
+    flight.animation = copy.animate(
+      [
+        { transform: "translate(0px, 0px) scale(1)" },
+        { transform: `translate(${x}px, ${y}px) scale(${to.width / from.width})` }
+      ],
+      { duration: FLY_MS, easing: "cubic-bezier(.3,.1,.3,1)", fill: "forwards" }
+    );
+    flight.animation.onfinish = () => land(flight);
+  }
+
+  /* ---------- 進行 ---------- */
+  function press(digit) {
+    if (phase !== "play") return;
+    if (count === SEQUENCE.length) return;  // 32人目が飛んでいる間は受け付けない
+    // ［はじめる］［はじめから］の二度押しが、数字の入力になるのを防ぐ
+    if (performance.now() < switchedAt + START_GUARD_MS) return;
+
+    if (SEQUENCE[count] !== digit) {
+      landAll();
+      $("missMessage").textContent = "違うわ！";
+      setPhase("miss");
+      return;
+    }
+
+    const index = count++;
+    audio.drum(digit === "1" ? SOUND.one : SOUND.zero);
+    if (count === 7 || count === 14) audio.siren();
+
+    const cell = addToHistory(index, digit);
+    fly(digit, cell);
+    $("prompt").textContent = "次は？";
+  }
+
+  function restart() {
+    landAll();
+    audio.stopAll();
+    count = 0;
+    rowElements.forEach((row) => row.replaceChildren());
+    $("history").setAttribute("aria-label", "履歴");
+    $("prompt").textContent = "まずは？";
+    $("answerInput").value = "";
+    $("answerInput").blur();
+    $("feedback").textContent = "";
+    setPhase("play");
+    window.scrollTo(0, 0);
+  }
+
+  function submitAnswer() {
+    if (phase !== "final") return;
+    const input = $("answerInput");
+    const value = input.value.trim();
+    if (!value) {
+      input.focus();
+      return;
+    }
+    if (value !== ANSWER) {
+      $("feedback").textContent = "ちがいます";
+      input.focus();
+      input.select();
+      return;
+    }
+    input.blur();
+    drawHandwriting();
+    setPhase("clear");
+    window.scrollTo(0, 0);
+  }
+
+  /* ---------- シェア ---------- */
+  function shareText() {
+    let result = `${count}人並べた`;
+    if (phase === "clear") result = "10を作った";
+    else if (count === 0) result = "1人も並べられなかった";
+
+    return [
+      `Web謎「Make10」で${result}`,
+      ...HASHTAGS,
+      ANNOUNCE_URL
+    ].filter(Boolean).join("\n");
+  }
+
+  function share() {
+    const intent = "https://x.com/intent/post?text=" + encodeURIComponent(shareText());
+    const opened = window.open(intent, "_blank");
+    if (opened) {
+      try { opened.opener = null; } catch (_) {}
+    } else {
+      location.href = intent;
+    }
+  }
+
+  /* ---------- 手書き風の文字（筆順の点をなめらかにつなぐ） ---------- */
+  const STROKES = [
+    // 1文字目
+    { end: "stop",  p: [[46, 28], [50, 62], [56, 98]] },
+    { end: "stop",  p: [[48, 32], [98, 27], [148, 24], [148, 58], [141, 94]] },
+    { end: "stop",  p: [[96, 28], [98, 60], [97, 92]] },
+    { end: "stop",  p: [[54, 63], [98, 59], [143, 56]] },
+    { end: "stop",  p: [[57, 95], [98, 91], [141, 89]] },
+    { end: "hook",  p: [[28, 128], [92, 119], [160, 113], [157, 152], [143, 197], [116, 184]] },
+    { end: "sweep", p: [[99, 99], [94, 134], [74, 172], [28, 208]] },
+    // 2文字目
+    { end: "stop",  p: [[299, 20], [285, 66], [259, 118], [313, 150], [366, 199]] },
+    { end: "sweep", p: [[341, 78], [328, 126], [294, 172], [238, 208]] },
+    { end: "stop",  p: [[222, 91], [290, 82], [388, 74]] }
+  ];
+
+  function curvePoints(p) {
+    const points = [];
+    for (let i = 0; i < p.length - 1; i++) {
+      const a = p[Math.max(0, i - 1)];
+      const b = p[i];
+      const c = p[i + 1];
+      const d = p[Math.min(p.length - 1, i + 2)];
+      const steps = Math.max(4, Math.ceil(Math.hypot(c[0] - b[0], c[1] - b[1]) / 4));
+      for (let s = i === 0 ? 0 : 1; s <= steps; s++) {
+        const t = s / steps;
+        points.push([0, 1].map((k) => 0.5 * (
+          2 * b[k] +
+          (c[k] - a[k]) * t +
+          (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t * t +
+          (3 * b[k] - a[k] - 3 * c[k] + d[k]) * t * t * t
+        )));
+      }
+    }
+    return points;
+  }
+
+  function brushWidth(u, end) {
+    const base = 14;
+    if (end === "sweep") return base * (0.18 + 0.95 * Math.pow(1 - u, 0.65));
+    let width = 1.1 - 0.32 * Math.sin(Math.PI * u);
+    if (end === "hook" && u > 0.86) width *= 1 - 0.75 * (u - 0.86) / 0.14;
+    return base * width;
+  }
+
+  function drawHandwriting() {
+    const svg = $("handwriting");
+    svg.replaceChildren();
+    let delay = 0.15;
+    STROKES.forEach((stroke) => {
+      const points = curvePoints(stroke.p);
+      for (let i = 1; i < points.length; i++) {
+        const line = document.createElementNS(SVG_NS, "line");
+        line.setAttribute("x1", points[i - 1][0].toFixed(2));
+        line.setAttribute("y1", points[i - 1][1].toFixed(2));
+        line.setAttribute("x2", points[i][0].toFixed(2));
+        line.setAttribute("y2", points[i][1].toFixed(2));
+        line.setAttribute("stroke-width",
+          brushWidth(i / (points.length - 1), stroke.end).toFixed(2));
+        line.style.animationDelay = delay.toFixed(3) + "s";
+        svg.appendChild(line);
+        delay += 0.003;
+      }
+      delay += 0.05;
+    });
+  }
+
+  /* ---------- 初期化 ---------- */
+  $("titleLogo").appendChild(logoSvg());
+  $("headerLogo").appendChild(logoSvg());
+  ROWS.forEach(() => {
+    const row = document.createElement("div");
+    row.className = "row";
+    $("history").appendChild(row);
+    rowElements.push(row);
+  });
+
+  document.querySelectorAll(".pad").forEach((pad) => {
+    const digit = pad.dataset.digit;
+    padGlyphs[digit] = pixelSvg(GLYPHS[digit]);
+    pad.appendChild(padGlyphs[digit]);
+
+    // タッチ・マウスは押した瞬間に1回だけ受け付ける
+    pad.addEventListener("pointerdown", (event) => {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      press(digit);
+    });
+    // clickはキーボード操作（detailが0）のときだけ使い、二重登録を防ぐ
+    pad.addEventListener("click", (event) => {
+      if (event.detail === 0) press(digit);
+    });
+    pad.addEventListener("keydown", (event) => {
+      if (event.repeat) event.preventDefault();
+    });
+  });
+  $("pads").addEventListener("contextmenu", (event) => event.preventDefault());
+
+  window.addEventListener("pointerdown", () => {
+    lastPointerDown = performance.now();
+  }, true);
+
+  // 数字の連打が、切り替わった先のボタンを押してしまうのを防ぐ
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest || !event.target.closest("[data-guard]")) return;
+    const began = event.detail === 0 ? performance.now() : lastPointerDown;
+    if (began < switchedAt + GUARD_MS) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, true);
+
+  // 別アプリから戻ったときなど、止まった音声を操作時に復帰させる
+  ["pointerup", "click", "keydown"].forEach((type) => {
+    document.addEventListener(type, () => {
+      if (audio.ctx && audio.ctx.state !== "running") audio.unlock();
+    });
+  });
+
+  $("startButton").addEventListener("click", () => {
+    audio.unlock();
+    restart();
+  });
+
+  $("soundButton").addEventListener("click", () => {
+    audio.enabled = !audio.enabled;
+    $("soundButton").setAttribute("aria-pressed", String(audio.enabled));
+    $("soundButton").textContent = audio.enabled ? "音：オン" : "音：オフ";
+    if (audio.enabled) audio.unlock();
+    else audio.stopAll();
+  });
+
+  document.querySelectorAll('[data-action="share"]').forEach((button) => {
+    button.addEventListener("click", share);
+  });
+  document.querySelectorAll('[data-action="restart"]').forEach((button) => {
+    button.addEventListener("click", restart);
+  });
+
+  // 日本語変換を確定するEnterでは送信しない（keyCode 229はSafari対策）
+  $("answerInput").addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && (event.isComposing || event.keyCode === 229)) {
+      event.preventDefault();
+    }
+  });
+  $("answerInput").addEventListener("input", () => {
+    $("feedback").textContent = "";
+  });
+  $("answerForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    submitAnswer();
+  });
+})();
+</script>
+</body>
+</html>
